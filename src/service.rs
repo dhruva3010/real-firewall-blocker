@@ -65,7 +65,7 @@ fn service_main(_args: Vec<OsString>) {
     let code = match logger::run(stop_rx) {
         Ok(()) => 0,
         Err(e) => {
-            if let Ok(log) = sys::log_path() {
+            if let Ok(log) = sys::service_log_path() {
                 let _ = logger::append_line(&log, &format!("appwall service error: {e}"));
             }
             1

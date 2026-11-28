@@ -2,7 +2,9 @@
 
 A small default-deny firewall for Windows 10 and 11. **Every program is blocked
 from the network, in both directions, unless you have allowed it.** Each blocked
-attempt is written to a log.
+attempt is written to a log that keeps about a year of history. Everything can
+be managed from a window (`appwall-gui.exe`) or from the command line
+(`appwall.exe`).
 
 appwall is written in Rust and uses the Windows Filtering Platform (WFP), the
 filtering engine built into Windows. It doesn't depend on Windows Firewall or
@@ -23,13 +25,15 @@ any third-party firewall.
 - Every change replaces the whole rule set in a single WFP transaction, so a
   half-applied rule set is never left behind.
 - A small Windows service (`appwall`, running as LocalSystem) listens for WFP
-  drop events from appwall's filters and writes them to `blocked.log`.
-- The program, allowlist and log are kept in `C:\Program Files\appwall`. Only
+  drop events from appwall's filters and writes them to monthly log files
+  (`logs\blocked-YYYY-MM.log`). The last 12 months are kept.
+- The programs, allowlist and logs are kept in `C:\Program Files\appwall`. Only
   administrators can write there.
 
 ## Install
 
-1. Build it (see below), or download `appwall.exe` from a CI run.
+1. Build it (see below), or download `appwall.exe` and `appwall-gui.exe` from a
+   CI run. Keep the two files in the same folder.
 2. Open **Terminal (Admin)** or **Command Prompt (Run as administrator)**.
 3. (Optional) Test that blocking works on your PC without installing anything:
    ```
@@ -46,8 +50,30 @@ any third-party firewall.
    appwall allow "C:\Program Files\Mozilla Firefox\firefox.exe"
    ```
 
-After installing, use `C:\Program Files\appwall\appwall.exe` or add that folder
-to your PATH.
+After installing, open **appwall** from the Start menu, or use
+`C:\Program Files\appwall\appwall.exe` from an admin terminal (add that folder to
+your PATH to type just `appwall`).
+
+## The window
+
+Open **appwall** from the Start menu. Windows asks for admin rights each time,
+because the window can change your rules.
+
+- **The header** shows whether blocking is on and whether the logger service is
+  running. It has a **Turn blocking off / on** button, which asks before
+  turning blocking off.
+- **Blocked activity** is a live table of blocked attempts, newest first, in
+  your local time. You can filter it to the last 24 hours, 7 days, 30 days or
+  everything, by direction, and by searching for a program or address. Each row
+  has an **Allow** button for that program.
+- **Summary by program** shows how often each program was blocked, when it was
+  first and last seen, and the addresses it tried most often.
+- **Allowed programs** lists your allowlist. **Add program…** opens a file
+  browser so you can pick an `.exe`, and **Remove** takes one off. Entries whose
+  file is missing, or that sit outside Program Files and Windows, are flagged.
+
+Every change asks you to confirm first, and does exactly what the matching
+command line command does.
 
 ## Commands
 
@@ -73,7 +99,10 @@ Example log line:
 ```
 
 If a program keeps retrying the same address, it is logged once a minute rather
-than every time. The log moves to `blocked.log.1` when it reaches 10 MB.
+than every time. Logs are stored one file per month in
+`C:\Program Files\appwall\logs` and kept for 12 months. A month's file stops
+growing at 200 MB, which is a safeguard against floods. Blocking itself is
+unaffected.
 
 ## What it protects against, and what it doesn't
 
@@ -93,8 +122,10 @@ add or remove filters.
   that program's access. Allow as few programs as you can.
 - **Allowed programs in folders your user account can write to**, for example
   `AppData` or `Downloads`. Malware running as you could replace the file.
-  `appwall allow` warns you about this. Prefer apps installed in
-  `Program Files`.
+  `appwall allow` and the window warn you about this. Prefer apps installed in
+  `Program Files`. Apps that install per user, such as some chat and editor
+  apps, also tend to move to a new versioned folder when they update. You then
+  have to allow the new path, and the old entry shows "File not found".
 - **The first seconds of boot.** Windows only enforces persistent filters once
   its filtering service (BFE) has started, which is before any user logs in.
 - **`svchost.exe` is allowed as a whole**, because it runs DHCP, DNS, Windows
@@ -122,7 +153,7 @@ Install Rust from <https://rustup.rs>, then:
 cargo build --release
 ```
 
-The program is written to `target\release\appwall.exe`.
+This builds `target\release\appwall.exe` and `target\release\appwall-gui.exe`.
 
 Unit tests run on any platform with `cargo test`. The tests that touch the
 Windows Filtering Platform are in `appwall selftest`, which has to run on

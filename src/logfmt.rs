@@ -4,9 +4,6 @@ use std::collections::HashMap;
 use std::net::IpAddr;
 use std::time::{Duration, Instant};
 
-/// Size at which `blocked.log` is moved to `blocked.log.1`.
-pub const MAX_LOG_BYTES: u64 = 10 * 1024 * 1024;
-
 /// The same program trying the same address again within this window is
 /// logged once, so a program retrying every second doesn't flood the log.
 pub const REPEAT_WINDOW: Duration = Duration::from_secs(60);
@@ -33,7 +30,8 @@ pub fn protocol_name(p: u8) -> String {
     }
 }
 
-fn endpoint(e: Option<(IpAddr, u16)>) -> String {
+/// `1.2.3.4:443`, `[::1]:53`, or `?` when unknown.
+pub fn endpoint(e: Option<(IpAddr, u16)>) -> String {
     match e {
         Some((IpAddr::V4(a), port)) => format!("{a}:{port}"),
         Some((IpAddr::V6(a), port)) => format!("[{a}]:{port}"),
@@ -44,18 +42,27 @@ fn endpoint(e: Option<(IpAddr, u16)>) -> String {
 /// Formats a FILETIME (100 ns ticks since 1601-01-01 UTC) as
 /// `YYYY-MM-DD HH:MM:SS UTC`.
 pub fn format_filetime(ft: u64) -> String {
-    const TICKS_PER_SEC: u64 = 10_000_000;
-    const SECS_1601_TO_1970: i64 = 11_644_473_600;
-    let unix = (ft / TICKS_PER_SEC) as i64 - SECS_1601_TO_1970;
-    let days = unix.div_euclid(86_400);
+    let unix = filetime_to_unix(ft);
     let secs = unix.rem_euclid(86_400);
-    let (y, m, d) = civil_from_days(days);
+    let (y, m, d) = civil_from_filetime(ft);
     format!(
         "{y:04}-{m:02}-{d:02} {:02}:{:02}:{:02} UTC",
         secs / 3600,
         (secs % 3600) / 60,
         secs % 60
     )
+}
+
+/// Seconds since 1970-01-01 UTC.
+pub fn filetime_to_unix(ft: u64) -> i64 {
+    const TICKS_PER_SEC: u64 = 10_000_000;
+    const SECS_1601_TO_1970: i64 = 11_644_473_600;
+    (ft / TICKS_PER_SEC) as i64 - SECS_1601_TO_1970
+}
+
+/// (year, month, day) of a FILETIME, in UTC.
+pub fn civil_from_filetime(ft: u64) -> (i64, u32, u32) {
+    civil_from_days(filetime_to_unix(ft).div_euclid(86_400))
 }
 
 /// Days since 1970-01-01 to (year, month, day). Howard Hinnant's algorithm.

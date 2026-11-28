@@ -38,8 +38,10 @@ jobs:
       - name: Self-test on Windows
         run: .\target\release\appwall.exe selftest
 
-      - name: Upload appwall.exe
+      - name: Upload appwall.exe and appwall-gui.exe
         uses: actions/upload-artifact@v4
         with:
           name: appwall
-          path: target/release/appwall.exe
+          path: |
+            target/release/appwall.exe
+            target/release/appwall-gui.exe
