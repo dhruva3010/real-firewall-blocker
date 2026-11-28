@@ -82,8 +82,10 @@ fn civil_from_days(z: i64) -> (i64, u32, u32) {
 /// Decodes the UTF-16LE bytes of a WFP app ID, dropping the trailing NULs.
 pub fn decode_app_id(bytes: &[u8]) -> String {
     let units: Vec<u16> = bytes
-        .chunks_exact(2)
-        .map(|c| u16::from_le_bytes([c[0], c[1]]))
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|&pair| u16::from_le_bytes(pair))
         .collect();
     let end = units.iter().position(|&u| u == 0).unwrap_or(units.len());
     String::from_utf16_lossy(&units[..end])
