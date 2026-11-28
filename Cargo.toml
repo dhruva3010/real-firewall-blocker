@@ -2,6 +2,8 @@
 name = "appwall"
 version = "0.1.0"
 edition = "2021"
+# egui 0.37 needs Rust 1.95 or newer. Run `rustup update stable` if the build says otherwise.
+rust-version = "1.95"
 description = "Default-deny per-app firewall for Windows 11 built on the Windows Filtering Platform"
 license = "MIT"
 publish = false
