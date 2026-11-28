@@ -1,0 +1,81 @@
+name: Release
+
+# Push a tag such as v0.2.0 (matching the version in Cargo.toml) to build,
+# test and publish a release with the setup program, a portable zip and
+# SHA-256 checksums. If the release already exists, its files are replaced.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing tag to build, e.g. v0.2.0"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    env:
+      TAG: ${{ github.event.inputs.tag || github.ref_name }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal --component clippy,rustfmt
+          rustup default stable
+
+      - name: Check the tag matches Cargo.toml
+        shell: pwsh
+        run: |
+          $version = (cargo metadata --no-deps --format-version 1 | ConvertFrom-Json).packages[0].version
+          if ("v$version" -ne $env:TAG) { throw "Tag $env:TAG does not match Cargo.toml version $version" }
+          "VERSION=$version" >> $env:GITHUB_ENV
+
+      - name: Format, lint and test
+        run: |
+          cargo fmt --check
+          cargo clippy --all-targets --locked -- -D warnings
+          cargo test --locked
+
+      - name: Build
+        run: cargo build --release --locked
+
+      - name: Self-test on Windows
+        run: .\target\release\appwall.exe selftest
+
+      - name: Package
+        shell: pwsh
+        run: |
+          $nsis = "${env:ProgramFiles(x86)}\NSIS\makensis.exe"
+          if (-not (Test-Path $nsis)) { choco install nsis -y --no-progress }
+          New-Item -ItemType Directory -Force dist | Out-Null
+          & $nsis /DVERSION=$env:VERSION /DBINDIR=..\target\release /DOUTFILE=..\dist\appwall-setup-$env:VERSION.exe installer\appwall.nsi
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $portable = "dist\appwall-$env:VERSION-portable"
+          New-Item -ItemType Directory -Force $portable | Out-Null
+          Copy-Item target\release\appwall.exe, target\release\appwall-gui.exe $portable
+          Compress-Archive -Path $portable -DestinationPath "$portable.zip" -Force
+          Push-Location dist
+          Get-ChildItem "appwall-setup-$env:VERSION.exe", "appwall-$env:VERSION-portable.zip" |
+            ForEach-Object { "{0}  {1}" -f (Get-FileHash $_.Name -Algorithm SHA256).Hash.ToLower(), $_.Name } |
+            Set-Content -Encoding ascii SHA256SUMS.txt
+          Pop-Location
+
+      - name: Publish
+        shell: pwsh
+        run: |
+          $files = "dist\appwall-setup-$env:VERSION.exe", "dist\appwall-$env:VERSION-portable.zip", "dist\SHA256SUMS.txt"
+          gh release view $env:TAG *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $env:TAG @files --clobber
+          } else {
+            gh release create $env:TAG @files --title "appwall $env:VERSION" --notes "See the README for install steps and the FAQ."
+          }
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

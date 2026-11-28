@@ -32,27 +32,41 @@ any third-party firewall.
 
 ## Install
 
-1. Build it (see below), or download `appwall.exe` and `appwall-gui.exe` from a
-   CI run. Keep the two files in the same folder.
-2. Open **Terminal (Admin)** or **Command Prompt (Run as administrator)**.
-3. (Optional) Test that blocking works on your PC without installing anything:
-   ```
-   appwall selftest
-   ```
-4. Install. This blocks every program except core Windows networking
-   (`svchost.exe`) straight away:
-   ```
-   appwall install
-   ```
-5. Allow the programs you trust, then restart them:
-   ```
-   appwall allow "C:\Program Files\Google\Chrome\Application\chrome.exe"
-   appwall allow "C:\Program Files\Mozilla Firefox\firefox.exe"
-   ```
+1. Download **`appwall-setup-<version>.exe`** from the
+   [latest release](https://github.com/dhruva3010/real-firewall-blocker/releases/latest).
+2. Double-click it and approve the Windows admin prompt.
+3. On a first install, setup asks **"Turn blocking on now?"**
+   - **No** (the default) installs appwall with blocking off. Open appwall,
+     allow your browser and the other programs you trust in the **Allowed
+     programs** tab, then click **Turn blocking on**.
+   - **Yes** blocks every program except core Windows networking straight
+     away, including your web browser, until you allow it.
+4. Leave **Open appwall now** ticked on the last page, or open **appwall**
+   from the Start menu later.
 
-After installing, open **appwall** from the Start menu, or use
-`C:\Program Files\appwall\appwall.exe` from an admin terminal (add that folder to
-your PATH to type just `appwall`).
+Running a newer setup over an existing install upgrades it. Your allowed
+programs and logs are kept, and blocking stays on or off as it was.
+
+**Uninstall:** Windows **Settings > Apps > Installed apps > appwall >
+Uninstall**. This removes all of appwall's rules and its service, so every
+program can use the network again. You're asked whether to keep your allowlist
+and logs.
+
+**Check the download (optional):** the release has a `SHA256SUMS.txt` file. In
+PowerShell, `Get-FileHash .\appwall-setup-<version>.exe` should print the same
+value.
+
+### Without the setup program
+
+The release also has `appwall-<version>-portable.zip` with the two programs.
+Unzip it, open **Terminal (Admin)** in that folder, and run:
+
+```
+.\appwall selftest      (optional: tests blocking with temporary rules)
+.\appwall install       (installs and turns blocking on)
+```
+
+`appwall install --no-enable` installs with blocking off instead.
 
 ## The window
 
@@ -79,7 +93,7 @@ command line command does.
 
 | Command | What it does |
 |---|---|
-| `appwall install` | Install and turn blocking on (asks first; `--yes` skips the question) |
+| `appwall install` | Install and turn blocking on (asks first; `--yes` skips the question; `--no-enable` installs without changing whether blocking is on) |
 | `appwall allow <program.exe>` | Allow a program to use the network |
 | `appwall remove <program.exe>` | Take a program off the allowlist |
 | `appwall list` | Show the allowlist |
@@ -145,6 +159,97 @@ add or remove filters.
   and allow it again after a Defender platform update, because the folder name
   changes.
 
+## FAQ
+
+**Windows says "Windows protected your PC" or "Unknown publisher" when I run
+setup.**
+The setup program isn't code-signed, because signing certificates are paid.
+Click **More info**, then **Run anyway**. To make sure the file is the one from
+the release, compare `Get-FileHash` with `SHA256SUMS.txt` (see Install).
+
+**A program stopped working or can't connect.**
+It is probably blocked. Open appwall and look at **Blocked activity**. Click
+**Allow** on the program's row, then restart the program. Programs that were
+already running may need a restart before the change takes effect.
+
+**Which file do I allow?**
+The `.exe` that actually connects, which is the one shown in **Blocked
+activity**. Some apps use more than one. For example, Steam needs `steam.exe`
+and `steamwebhelper.exe`, and each game connects with its own `.exe`, so a game
+launcher and its game are allowed separately. Common browser paths:
+
+- Chrome: `C:\Program Files\Google\Chrome\Application\chrome.exe`
+- Edge: `C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe`
+- Firefox: `C:\Program Files\Mozilla Firefox\firefox.exe`
+- Brave: `C:\Program Files\BraveSoftware\Brave-Browser\Application\brave.exe`
+
+**An allowed app stopped working after it updated.**
+Some apps install each version into a new folder whose name includes the
+version number (many apps in `AppData`, apps from the Microsoft Store in
+`WindowsApps`, and Microsoft Defender). The allowlist entry still points to
+the old folder, so the **Allowed programs** tab shows it as "File not found".
+Allow the new path from **Blocked activity**, then remove the old entry.
+
+**Why does appwall warn that a program is "outside Program Files and
+Windows"?**
+Folders such as `AppData`, `Downloads` or `C:\Games` can be changed by any
+program running as you, so malware could replace an allowed file there and
+inherit its access. You can still allow it. Just allow only what you need from
+those folders.
+
+**How do I turn blocking off quickly?**
+Click **Turn blocking off** in the appwall window, or run `appwall disable` in
+an admin terminal (`"C:\Program Files\appwall\appwall.exe" disable`). Your
+allowlist is kept, and **Turn blocking on** or `appwall enable` brings it back.
+
+**Is it still blocking when the window is closed, or after a restart?**
+Yes. The rules are stored and enforced by Windows itself. The window is only
+for viewing and changing them, and the background service only writes the log.
+
+**Why does the window ask for admin rights every time?**
+It can change your firewall rules, and Windows only lets administrators do
+that. That is also why programs running as you can't turn appwall off.
+
+**Why are Windows features, git, game launchers or my graphics driver's
+overlay blocked?**
+appwall blocks everything you haven't allowed. Core Windows networking
+(`svchost.exe`: DHCP, DNS, Windows Update, time sync) is allowed from the
+start. Everything else, including tools such as git, needs to be allowed once.
+For git over HTTPS, allow
+`C:\Program Files\Git\mingw64\libexec\git-core\git-remote-https.exe`.
+
+**What are "System" or "(unknown program)" entries?**
+Traffic handled by the Windows kernel rather than a program, such as file
+sharing, network discovery and replies to ping. It is blocked while appwall
+is on (see "Things you may notice").
+
+**Where are the logs and how long are they kept?**
+In `C:\Program Files\appwall\logs`, one tab-separated text file per month,
+for 12 months. A month's file stops growing at 200 MB. Repeats of the same
+attempt are logged once a minute.
+
+**Will it slow down my PC or internet?**
+No. The filtering is done inside Windows' own network stack, and appwall adds
+only a few rules per allowed program.
+
+**Does it replace Windows Firewall or my antivirus?**
+No. It works alongside both. Keep Microsoft Defender and Windows Firewall on.
+
+**Can malware turn it off?**
+Malware running with normal rights can't. Malware with administrator rights
+can, as it can with any firewall. Keep UAC on, and don't approve admin prompts
+you didn't expect. For a password prompt on every admin action, use a
+standard (non-admin) account for daily use.
+
+**How do I upgrade?**
+Download the new setup and run it. Your allowlist, logs and on/off state are
+kept.
+
+**I uninstalled appwall. Is everything back to normal?**
+Yes. Uninstalling removes every appwall rule and its service. If you chose to
+keep your data, the allowlist and logs stay in `C:\Program Files\appwall`,
+and a later install picks them up.
+
 ## Build
 
 Install Rust from <https://rustup.rs>, then:
@@ -154,6 +259,17 @@ cargo build --release
 ```
 
 This builds `target\release\appwall.exe` and `target\release\appwall-gui.exe`.
+
+To build the setup program, install [NSIS](https://nsis.sourceforge.io) and
+run:
+
+```
+makensis /DVERSION=0.1.0 installer\appwall.nsi
+```
+
+It is written to `installer\appwall-setup-0.1.0.exe`. Pushing a tag such as
+`v0.1.0` makes GitHub Actions build, test and publish a release
+(`.github/workflows/release.yml`).
 
 Unit tests run on any platform with `cargo test`. The tests that touch the
 Windows Filtering Platform are in `appwall selftest`, which has to run on
