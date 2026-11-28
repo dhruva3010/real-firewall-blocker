@@ -38,10 +38,21 @@ jobs:
       - name: Self-test on Windows
         run: .\target\release\appwall.exe selftest
 
-      - name: Upload appwall.exe and appwall-gui.exe
+      - name: Build the setup program
+        shell: pwsh
+        run: |
+          $nsis = "${env:ProgramFiles(x86)}\NSIS\makensis.exe"
+          if (-not (Test-Path $nsis)) { choco install nsis -y --no-progress }
+          $version = (cargo metadata --no-deps --format-version 1 | ConvertFrom-Json).packages[0].version
+          New-Item -ItemType Directory -Force dist | Out-Null
+          & $nsis /DVERSION=$version /DBINDIR=..\target\release /DOUTFILE=..\dist\appwall-setup-$version.exe installer\appwall.nsi
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Upload the programs and the setup program
         uses: actions/upload-artifact@v4
         with:
           name: appwall
           path: |
             target/release/appwall.exe
             target/release/appwall-gui.exe
+            dist/appwall-setup-*.exe

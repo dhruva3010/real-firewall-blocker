@@ -13,6 +13,8 @@ appwall: blocks every program from the network unless you allow it.
 Run these in a terminal opened with \"Run as administrator\".
 
   appwall install            Install appwall and turn blocking on
+                               (--no-enable installs without changing
+                               whether blocking is on)
   appwall allow <program>    Allow a program, e.g.
                                appwall allow \"C:\\Program Files\\Mozilla Firefox\\firefox.exe\"
   appwall remove <program>   Take a program off the allowlist
@@ -32,7 +34,10 @@ pub fn run(args: &[String]) -> i32 {
     let cmd = args.first().map(String::as_str).unwrap_or("help");
     let rest = if args.len() > 1 { &args[1..] } else { &[] };
     let result = match cmd {
-        "install" => install(rest.iter().any(|a| a == "--yes")),
+        "install" => install(
+            rest.iter().any(|a| a == "--yes"),
+            rest.iter().any(|a| a == "--no-enable"),
+        ),
         "uninstall" => uninstall(),
         "enable" => enable(),
         "disable" => disable(),
@@ -113,13 +118,18 @@ fn confirm(question: &str) -> bool {
     matches!(line.trim(), "y" | "Y" | "yes" | "YES" | "Yes")
 }
 
-fn install(yes: bool) -> Result<(), String> {
+/// `no_enable` installs or upgrades the files, service and shortcut without
+/// adding or removing any rules. The setup program uses it for upgrades and
+/// when the user chooses to turn blocking on later.
+fn install(yes: bool, no_enable: bool) -> Result<(), String> {
     need_admin()?;
-    println!("appwall will block network access for every program that is not on its");
-    println!("allowlist, including your web browser, until you allow it.");
-    println!("Core Windows networking (svchost.exe) is allowed from the start.");
-    if !yes && !confirm("Continue?") {
-        return Err("cancelled".into());
+    if !no_enable {
+        println!("appwall will block network access for every program that is not on its");
+        println!("allowlist, including your web browser, until you allow it.");
+        println!("Core Windows networking (svchost.exe) is allowed from the start.");
+        if !yes && !confirm("Continue?") {
+            return Err("cancelled".into());
+        }
     }
 
     let dir = sys::install_dir()?;
@@ -153,7 +163,15 @@ fn install(yes: bool) -> Result<(), String> {
     }
 
     wfp::Engine::open(false)?.set_net_event_collection(true)?;
-    print_report(&ops::enable()?);
+    if no_enable {
+        if ops::is_enabled()? {
+            println!("Blocking is ON (rules unchanged).");
+        } else {
+            println!("Blocking is OFF. Turn it on with `appwall enable` or from the window.");
+        }
+    } else {
+        print_report(&ops::enable()?);
+    }
     service::install_and_start(&target)?;
 
     println!();
