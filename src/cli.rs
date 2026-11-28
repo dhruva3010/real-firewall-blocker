@@ -167,7 +167,7 @@ fn install(yes: bool) -> Result<(), String> {
         .map_err(|e| format!("Writing {}: {e}", list_path.display()))?;
     }
 
-    wfp::Engine::open(false)?.enable_net_event_collection()?;
+    wfp::Engine::open(false)?.set_net_event_collection(true)?;
     apply_list(&load_list()?)?;
     service::install_and_start(&target)?;
 

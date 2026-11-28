@@ -122,7 +122,23 @@ pub fn run() -> Result<bool, String> {
     let allowed_curl = dir.join("allowed-curl.exe");
     std::fs::copy(&curl, &allowed_curl).map_err(|e| format!("Copying curl.exe: {e}"))?;
 
+    // Drop events are only reported while WFP's event collection is on
+    // (the Windows default). If it is off, turn it on for the test and put
+    // it back afterwards. This is a machine-wide setting, so it has to be
+    // changed through a normal (not dynamic) session.
+    let settings = Engine::open(false)?;
+    let was_collecting = settings.net_event_collection()?;
+    if !was_collecting {
+        settings.set_net_event_collection(true)?;
+    }
+
     let result = run_checks(&curl, &allowed_curl, &svchost);
+
+    if !was_collecting {
+        if let Err(e) = settings.set_net_event_collection(false) {
+            eprintln!("warning: could not turn WFP event collection back off: {e}");
+        }
+    }
     let _ = std::fs::remove_dir_all(&dir);
     result
 }
@@ -136,8 +152,6 @@ fn run_checks(curl: &Path, allowed_curl: &Path, svchost: &Path) -> Result<bool, 
         ));
     }
 
-    let engine = Engine::open(true)?;
-    engine.enable_net_event_collection()?;
     let mut r = Results { failed: 0 };
     let (tx, rx) = channel();
     let subscription = wfp::subscribe(tx)?;
@@ -151,6 +165,9 @@ fn run_checks(curl: &Path, allowed_curl: &Path, svchost: &Path) -> Result<bool, 
         return Err(format!("Could not read program identity: {skipped:?}"));
     }
 
+    // Dynamic session: Windows deletes everything added through it when it
+    // closes or this process exits.
+    let engine = Engine::open(true)?;
     println!("Adding temporary appwall rules (allowed: svchost.exe, allowed-curl.exe)...");
     let ids = wfp::apply_temporary(&engine, &apps)?;
     println!("  {} temporary filters added", ids.len());

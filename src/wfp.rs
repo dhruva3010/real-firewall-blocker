@@ -84,14 +84,32 @@ impl Engine {
         Ok(Engine(handle))
     }
 
-    /// Makes WFP record dropped connections so they can be logged.
-    pub fn enable_net_event_collection(&self) -> Result<()> {
+    /// Whether WFP records dropped connections (needed for the log).
+    pub fn net_event_collection(&self) -> Result<bool> {
+        let mut value: *mut FWP_VALUE0 = null_mut();
+        let code =
+            unsafe { FwpmEngineGetOption0(self.0, FWPM_ENGINE_COLLECT_NET_EVENTS, &mut value) };
+        check(code, "Reading the WFP event collection setting")?;
+        if value.is_null() {
+            return Err("Reading the WFP event collection setting returned nothing".into());
+        }
+        unsafe {
+            let on = (*value).r#type == FWP_UINT32 && (*value).Anonymous.uint32 != 0;
+            FwpmFreeMemory0(&mut value as *mut *mut FWP_VALUE0 as *mut *mut c_void);
+            Ok(on)
+        }
+    }
+
+    /// Turns WFP's recording of dropped connections on or off. This is a
+    /// machine-wide setting, so WFP refuses it from a dynamic session: call
+    /// it on an engine opened with `Engine::open(false)`.
+    pub fn set_net_event_collection(&self, on: bool) -> Result<()> {
         let value = FWP_VALUE0 {
             r#type: FWP_UINT32,
-            Anonymous: FWP_VALUE0_0 { uint32: 1 },
+            Anonymous: FWP_VALUE0_0 { uint32: on as u32 },
         };
         let code = unsafe { FwpmEngineSetOption0(self.0, FWPM_ENGINE_COLLECT_NET_EVENTS, &value) };
-        check(code, "Turning on WFP event collection")
+        check(code, "Changing the WFP event collection setting")
     }
 
     pub fn begin(&self) -> Result<Transaction<'_>> {
