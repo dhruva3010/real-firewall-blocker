@@ -161,6 +161,14 @@ impl Drop for Transaction<'_> {
 
 /// Returns WFP's app ID for a program path. The file must exist.
 pub fn app_id(path: &str) -> Result<Vec<u8>> {
+    // Windows reports a running program by its full long path, but
+    // FwpmGetAppIdFromFileName0 keeps 8.3 short names such as `RUNNER~1`
+    // as given, so a rule built from a short path would never match.
+    // Resolve the path to its final long form first.
+    let resolved = std::fs::canonicalize(path)
+        .map(|p| crate::allowlist::normalize(&p.to_string_lossy()))
+        .unwrap_or_else(|_| path.to_string());
+    let path = resolved.as_str();
     let wide = Wide::new(path);
     let mut blob: *mut FWP_BYTE_BLOB = null_mut();
     let code = unsafe { FwpmGetAppIdFromFileName0(wide.pcwstr(), &mut blob) };
