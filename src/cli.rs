@@ -17,6 +17,9 @@ Run these in a terminal opened with \"Run as administrator\".
                                whether blocking is on)
   appwall allow <program>    Allow a program, e.g.
                                appwall allow \"C:\\Program Files\\Mozilla Firefox\\firefox.exe\"
+  appwall pause <program>    Switch a program off: it stays on the allowlist
+                               but is blocked
+  appwall resume <program>   Switch a paused program back on
   appwall remove <program>   Take a program off the allowlist
   appwall list               Show the allowlist
   appwall log [count]        Show the most recent blocked attempts (default 50)
@@ -43,6 +46,8 @@ pub fn run(args: &[String]) -> i32 {
         "disable" => disable(),
         "allow" => allow(&join_path(rest)),
         "remove" => remove(&join_path(rest)),
+        "pause" => switch(&join_path(rest), false),
+        "resume" => switch(&join_path(rest), true),
         "list" => list(),
         "status" => status(),
         "log" => show_log(rest.first().map(String::as_str)),
@@ -263,6 +268,24 @@ fn remove(input: &str) -> Result<(), String> {
     Ok(())
 }
 
+fn switch(input: &str, enabled: bool) -> Result<(), String> {
+    let out = ops::set_enabled(input, enabled)?;
+    let state = if enabled { "on" } else { "off (paused)" };
+    if !out.changed {
+        println!("Already {state}: {}", out.path);
+        return Ok(());
+    }
+    println!("Switched {state}: {}", out.path);
+    match &out.applied {
+        Some(report) => {
+            print_report(report);
+            println!("Restart the program if it was already running.");
+        }
+        None => println!("Blocking is off; this takes effect after `appwall enable`."),
+    }
+    Ok(())
+}
+
 fn list() -> Result<(), String> {
     ops::need_installed()?;
     let list = ops::load_list()?;
@@ -270,12 +293,13 @@ fn list() -> Result<(), String> {
         println!("The allowlist is empty: every program is blocked.");
     }
     for entry in list.entries() {
-        let missing = if Path::new(entry).is_file() {
+        let state = if entry.enabled { "on " } else { "off" };
+        let missing = if Path::new(&entry.path).is_file() {
             ""
         } else {
             "   (file not found)"
         };
-        println!("{entry}{missing}");
+        println!("{state}  {}{missing}", entry.path);
     }
     Ok(())
 }
@@ -289,7 +313,13 @@ fn status() -> Result<(), String> {
     }
     println!("Logger:    {}", s.logger);
     if let Ok(list) = ops::load_list() {
-        println!("Allowed:   {} program(s)", list.entries().len());
+        let on = list.active().len();
+        let off = list.entries().len() - on;
+        if off > 0 {
+            println!("Allowed:   {on} program(s), {off} paused");
+        } else {
+            println!("Allowed:   {on} program(s)");
+        }
     }
     println!("Folder:    {}", sys::install_dir()?.display());
     Ok(())

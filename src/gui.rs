@@ -40,7 +40,13 @@ pub fn run() -> Result<(), String> {
         viewport: egui::ViewportBuilder::default()
             .with_title("appwall")
             .with_inner_size([1150.0, 720.0])
-            .with_min_inner_size([760.0, 420.0]),
+            .with_min_inner_size([760.0, 420.0])
+            .with_icon(egui::IconData {
+                // 64x64 RGBA pixels made by assets/make_icon.py.
+                rgba: include_bytes!("../assets/appwall-64.rgba").to_vec(),
+                width: 64,
+                height: 64,
+            }),
         ..Default::default()
     };
     eframe::run_native(
@@ -113,7 +119,7 @@ struct App {
     installed: bool,
     status: Result<ops::Status, String>,
     status_at: Instant,
-    allowlist: Result<Vec<String>, String>,
+    allowlist: Result<Vec<allowlist::Entry>, String>,
     protected_roots: Vec<String>,
 
     feed: Receiver<Feed>,
@@ -282,6 +288,35 @@ impl App {
         self.refresh_status();
     }
 
+    /// Switches an allowlist entry on or off. No "are you sure?": switching
+    /// off only blocks more, and switching on restores access the user
+    /// already approved when they added the program.
+    fn do_switch(&mut self, path: &str, enabled: bool) {
+        let name = history::file_name(path).to_string();
+        match ops::set_enabled(path, enabled) {
+            Ok(out) => {
+                let mut text = if enabled {
+                    format!("{name} is switched on and can use the network.")
+                } else {
+                    format!("{name} is switched off and blocked. It stays on the list.")
+                };
+                match &out.applied {
+                    Some(r) if !r.skipped.is_empty() => text.push_str(&format!(
+                        " Warning: {} allowlist entr{} could not be applied.",
+                        r.skipped.len(),
+                        if r.skipped.len() == 1 { "y" } else { "ies" }
+                    )),
+                    Some(_) => text.push_str(" Restart it if it is running."),
+                    None => text.push_str(" Blocking is off, so this applies once you turn it on."),
+                }
+                self.set_message(true, text);
+            }
+            Err(e) => self.set_message(false, format!("Could not switch {name}: {e}")),
+        }
+        self.refresh_allowlist();
+        self.refresh_status();
+    }
+
     fn do_enable(&mut self) {
         match ops::enable() {
             Ok(r) if r.skipped.is_empty() => self.set_message(
@@ -391,12 +426,17 @@ impl App {
         ui.horizontal(|ui| {
             ui.selectable_value(&mut self.tab, Tab::Activity, "Blocked activity");
             ui.selectable_value(&mut self.tab, Tab::Summary, "Summary by program");
-            let n = self.allowlist.as_ref().map(|l| l.len()).unwrap_or(0);
-            ui.selectable_value(
-                &mut self.tab,
-                Tab::Allowed,
-                format!("Allowed programs ({n})"),
-            );
+            let (on, total) = self
+                .allowlist
+                .as_ref()
+                .map(|l| (l.iter().filter(|e| e.enabled).count(), l.len()))
+                .unwrap_or((0, 0));
+            let label = if on == total {
+                format!("Allowed programs ({on})")
+            } else {
+                format!("Allowed programs ({on} on, {} off)", total - on)
+            };
+            ui.selectable_value(&mut self.tab, Tab::Allowed, label);
         });
         ui.add_space(4.0);
     }
@@ -605,8 +645,9 @@ impl App {
                 self.browse_and_allow();
             }
             ui.weak(
-                "Only the programs listed here can send or receive network traffic. \
-                 Everything else is blocked.",
+                "Only the programs switched on here can send or receive network traffic. \
+                 Everything else is blocked. Untick a program to block it without \
+                 removing it.",
             );
         });
         ui.add_space(6.0);
@@ -622,17 +663,19 @@ impl App {
             return;
         }
         let mut remove_clicked: Option<String> = None;
+        let mut switch_clicked: Option<(String, bool)> = None;
         let roots = self.protected_roots.clone();
         TableBuilder::new(ui)
             .id_salt("allowed")
             .striped(true)
             .resizable(true)
             .cell_layout(Layout::left_to_right(Align::Center))
-            .column(Column::initial(620.0).at_least(200.0).clip(true))
+            .column(Column::exact(50.0))
+            .column(Column::initial(600.0).at_least(200.0).clip(true))
             .column(Column::initial(300.0).at_least(120.0).clip(true))
             .column(Column::remainder().at_least(80.0))
             .header(24.0, |mut h| {
-                for title in ["Program", "Notes", ""] {
+                for title in ["On", "Program", "Notes", ""] {
                     h.col(|ui| {
                         ui.strong(title);
                     });
@@ -640,12 +683,31 @@ impl App {
             })
             .body(|body| {
                 body.rows(ROW_HEIGHT + 4.0, list.len(), |mut row| {
-                    let path = &list[row.index()];
+                    let entry = &list[row.index()];
+                    let path = &entry.path;
                     row.col(|ui| {
-                        ui.label(path).on_hover_text(path);
+                        let mut on = entry.enabled;
+                        let hover = if on {
+                            "Allowed. Untick to block it but keep it on the list."
+                        } else {
+                            "Switched off: blocked. Tick to allow it again."
+                        };
+                        if ui.checkbox(&mut on, "").on_hover_text(hover).changed() {
+                            switch_clicked = Some((path.clone(), on));
+                        }
                     });
                     row.col(|ui| {
-                        if !Path::new(path).is_file() {
+                        if entry.enabled {
+                            ui.label(path).on_hover_text(path);
+                        } else {
+                            ui.label(RichText::new(path).weak().strikethrough())
+                                .on_hover_text(path);
+                        }
+                    });
+                    row.col(|ui| {
+                        if !entry.enabled {
+                            ui.label(RichText::new("Switched off: blocked").color(AMBER));
+                        } else if !Path::new(path).is_file() {
                             ui.label(RichText::new("File not found").color(RED));
                         } else if !allowlist::is_in_protected_folder(path, &roots) {
                             ui.label(RichText::new("Outside Program Files / Windows").color(AMBER))
@@ -667,12 +729,20 @@ impl App {
         if let Some(p) = remove_clicked {
             self.confirm = Some(Confirm::Remove(p));
         }
+        if let Some((p, on)) = switch_clicked {
+            self.do_switch(&p, on);
+        }
     }
 
     fn allowed_set(&self) -> Vec<String> {
         self.allowlist
             .as_ref()
-            .map(|l| l.iter().map(|p| allowlist::fold(p)).collect())
+            .map(|l| {
+                l.iter()
+                    .filter(|e| e.enabled)
+                    .map(|e| allowlist::fold(&e.path))
+                    .collect()
+            })
             .unwrap_or_default()
     }
 

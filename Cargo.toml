@@ -1,6 +1,6 @@
 [package]
 name = "appwall"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 # egui 0.37 needs Rust 1.95 or newer. Run `rustup update stable` if the build says otherwise.
 rust-version = "1.95"
@@ -48,3 +48,6 @@ path = "src/bin/appwall-gui.rs"
 lto = true
 codegen-units = 1
 panic = "abort"
+
+[build-dependencies]
+embed-resource = "3.0.12"
