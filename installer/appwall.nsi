@@ -53,6 +53,8 @@ VIAddVersionKey "FileVersion" "${VERSION}"
 VIAddVersionKey "ProductVersion" "${VERSION}"
 VIAddVersionKey "LegalCopyright" "MIT License"
 
+!define MUI_ICON "..\assets\appwall.ico"
+!define MUI_UNICON "..\assets\appwall.ico"
 !define MUI_ABORTWARNING
 !define MUI_WELCOMEPAGE_TITLE "Set up ${APPNAME} ${VERSION}"
 !define MUI_WELCOMEPAGE_TEXT "appwall blocks every program on this PC from the internet, in both directions, unless you have allowed it, and logs each blocked attempt.$\r$\n$\r$\nIt installs to C:\Program Files\appwall. If appwall is already installed, your allowed programs and logs are kept, and blocking stays on or off as it is now.$\r$\n$\r$\nClick Next to continue."

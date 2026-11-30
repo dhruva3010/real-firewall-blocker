@@ -82,12 +82,15 @@ because the window can change your rules.
   has an **Allow** button for that program.
 - **Summary by program** shows how often each program was blocked, when it was
   first and last seen, and the addresses it tried most often.
-- **Allowed programs** lists your allowlist. **Add program…** opens a file
-  browser so you can pick an `.exe`, and **Remove** takes one off. Entries whose
-  file is missing, or that sit outside Program Files and Windows, are flagged.
+- **Allowed programs** lists your allowlist. The **On** tick box switches a
+  program off (blocked, but kept on the list) and back on, so you don't have
+  to add it again each time. **Add program…** opens a file browser so you can
+  pick an `.exe`, and **Remove** takes one off the list. Entries whose file is
+  missing, or that sit outside Program Files and Windows, are flagged.
 
-Every change asks you to confirm first, and does exactly what the matching
-command line command does.
+Allowing, removing and turning blocking off ask you to confirm first. The
+**On** tick boxes take effect straight away. Every change does exactly what the
+matching command line command does.
 
 ## Commands
 
@@ -95,8 +98,10 @@ command line command does.
 |---|---|
 | `appwall install` | Install and turn blocking on (asks first; `--yes` skips the question; `--no-enable` installs without changing whether blocking is on) |
 | `appwall allow <program.exe>` | Allow a program to use the network |
+| `appwall pause <program.exe>` | Switch a program off: it stays on the allowlist but is blocked |
+| `appwall resume <program.exe>` | Switch a paused program back on (`appwall allow` does this too) |
 | `appwall remove <program.exe>` | Take a program off the allowlist |
-| `appwall list` | Show the allowlist |
+| `appwall list` | Show the allowlist, with each program on or off |
 | `appwall log [count]` | Show recent blocked attempts (default 50) |
 | `appwall status` | Show whether blocking is on and whether the logger is running |
 | `appwall disable` | **Emergency off switch.** Removes all rules and keeps your allowlist |
@@ -171,6 +176,12 @@ the release, compare `Get-FileHash` with `SHA256SUMS.txt` (see Install).
 It is probably blocked. Open appwall and look at **Blocked activity**. Click
 **Allow** on the program's row, then restart the program. Programs that were
 already running may need a restart before the change takes effect.
+
+**How do I block an allowed program for a while without removing it?**
+Untick its **On** box in the **Allowed programs** tab, or run
+`appwall pause <program.exe>`. It stays on the list, shown as "Switched off".
+Tick the box again, or run `appwall resume <program.exe>`, to allow it again.
+In `allowlist.txt`, a switched-off program is written as `#off <path>`.
 
 **Which file do I allow?**
 The `.exe` that actually connects, which is the one shown in **Blocked
@@ -259,16 +270,19 @@ cargo build --release
 ```
 
 This builds `target\release\appwall.exe` and `target\release\appwall-gui.exe`.
+The icon (`assets\appwall.ico`, drawn by `assets\make_icon.py`) is embedded
+with the Windows SDK's resource compiler, which comes with the Visual Studio
+Build Tools that Rust already needs on Windows.
 
 To build the setup program, install [NSIS](https://nsis.sourceforge.io) and
 run:
 
 ```
-makensis /DVERSION=0.1.0 installer\appwall.nsi
+makensis /DVERSION=0.2.0 installer\appwall.nsi
 ```
 
-It is written to `installer\appwall-setup-0.1.0.exe`. Pushing a tag such as
-`v0.1.0` makes GitHub Actions build, test and publish a release
+It is written to `installer\appwall-setup-0.2.0.exe`. Pushing a tag such as
+`v0.2.0` makes GitHub Actions build, test and publish a release
 (`.github/workflows/release.yml`).
 
 Unit tests run on any platform with `cargo test`. The tests that touch the

@@ -69,7 +69,7 @@ pub fn status() -> Result<Status> {
 pub fn enable() -> Result<wfp::SyncReport> {
     need_admin()?;
     need_installed()?;
-    wfp::apply(load_list()?.entries())
+    wfp::apply(&load_list()?.active())
 }
 
 /// Emergency off switch: removes all rules, keeps the allowlist.
@@ -106,17 +106,26 @@ pub fn allow(input: &str) -> Result<AllowOutcome> {
     let unprotected_location = !allowlist::is_in_protected_folder(&path, &sys::protected_roots());
 
     let mut list = load_list()?;
-    if !list.add(&path) {
-        return Ok(AllowOutcome {
-            path,
-            already_allowed: true,
-            unprotected_location,
-            applied: None,
-        });
+    match list.is_enabled(&path) {
+        Some(true) => {
+            return Ok(AllowOutcome {
+                path,
+                already_allowed: true,
+                unprotected_location,
+                applied: None,
+            });
+        }
+        // On the list but switched off: switch it back on.
+        Some(false) => {
+            list.set_enabled(&path, true);
+        }
+        None => {
+            list.add(&path);
+        }
     }
     save_list(&list)?;
     let applied = if is_enabled()? {
-        Some(wfp::apply(list.entries())?)
+        Some(wfp::apply(&list.active())?)
     } else {
         None
     };
@@ -150,11 +159,62 @@ pub fn remove(input: &str) -> Result<RemoveOutcome> {
     }
     save_list(&list)?;
     let applied = if is_enabled()? {
-        Some(wfp::apply(list.entries())?)
+        Some(wfp::apply(&list.active())?)
     } else {
         None
     };
     Ok(RemoveOutcome { path, applied })
+}
+
+pub struct SwitchOutcome {
+    /// The path as it is written on the allowlist.
+    pub path: String,
+    /// False if the entry was already switched that way.
+    pub changed: bool,
+    /// Set when blocking is on and the rules were updated.
+    pub applied: Option<wfp::SyncReport>,
+}
+
+/// Switches an allowlist entry on or off without removing it. A program
+/// that is switched off stays on the list but is blocked.
+pub fn set_enabled(input: &str, enabled: bool) -> Result<SwitchOutcome> {
+    need_admin()?;
+    need_installed()?;
+    let input = input.trim().trim_matches('"');
+    if input.is_empty() {
+        return Err("give the program path".into());
+    }
+    let mut list = load_list()?;
+    // The program may have been deleted, so fall back to the text given.
+    let canonical = fs::canonicalize(input)
+        .map(|p| allowlist::normalize(&p.to_string_lossy()))
+        .ok();
+    let path = canonical
+        .as_deref()
+        .into_iter()
+        .chain(std::iter::once(input))
+        .find_map(|p| list.stored_path(p))
+        .map(str::to_string)
+        .ok_or_else(|| format!("{input} is not on the allowlist. Use allow to add it."))?;
+    if list.is_enabled(&path) == Some(enabled) {
+        return Ok(SwitchOutcome {
+            path,
+            changed: false,
+            applied: None,
+        });
+    }
+    list.set_enabled(&path, enabled);
+    save_list(&list)?;
+    let applied = if is_enabled()? {
+        Some(wfp::apply(&list.active())?)
+    } else {
+        None
+    };
+    Ok(SwitchOutcome {
+        path,
+        changed: true,
+        applied,
+    })
 }
 
 /// Monthly log files, oldest first, as full paths.
