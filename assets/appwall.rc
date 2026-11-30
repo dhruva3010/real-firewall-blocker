@@ -1,8 +1,9 @@
 // Windows resources for appwall.exe and appwall-gui.exe: the icon shown in
 // Explorer, the taskbar and Settings > Apps, plus version details.
-// build.rs defines APPWALL_VERSION_NUM (e.g. 0,2,0,0) and
-// APPWALL_VERSION_STR (e.g. "0.2.0").
+// build.rs writes appwall_version.h, which defines APPWALL_VERSION_NUM
+// (e.g. 0,2,0,0) and APPWALL_VERSION_STR (e.g. "0.2.0").
 #include <winver.h>
+#include "appwall_version.h"
 
 1 ICON "appwall.ico"
 
