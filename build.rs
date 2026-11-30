@@ -14,9 +14,20 @@ fn main() {
         .map(|p| p.parse::<u16>().unwrap_or(0).to_string())
         .collect();
     parts.resize(4, "0".into());
-    let num = format!("APPWALL_VERSION_NUM={}", parts.join(","));
-    let text = format!("APPWALL_VERSION_STR=\\\"{version}\\\"");
-    embed_resource::compile("assets/appwall.rc", [num, text])
+    // The version goes in a generated header rather than in -D options,
+    // because rc.exe and windres quote string macros differently.
+    // embed-resource adds OUT_DIR to the resource compiler's include path.
+    let header = format!(
+        "#define APPWALL_VERSION_NUM {}\n#define APPWALL_VERSION_STR \"{version}\"\n",
+        parts.join(",")
+    );
+    let out_dir = std::env::var("OUT_DIR").expect("OUT_DIR is set by cargo");
+    std::fs::write(
+        std::path::Path::new(&out_dir).join("appwall_version.h"),
+        header,
+    )
+    .expect("writing appwall_version.h");
+    embed_resource::compile("assets/appwall.rc", embed_resource::NONE)
         .manifest_required()
         .expect("embedding the icon failed; on Windows this needs the Windows SDK's rc.exe (installed with Visual Studio Build Tools)");
 }
